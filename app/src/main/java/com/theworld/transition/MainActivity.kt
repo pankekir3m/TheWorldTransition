@@ -1,11 +1,13 @@
 package com.theworld.transition
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,6 +81,7 @@ import com.theworld.transition.audio.TimeStopAudioPlayer
 import com.theworld.transition.data.PaletteStyle
 import com.theworld.transition.data.TransitionPreferences
 import com.theworld.transition.data.TransitionSettings
+import com.theworld.transition.service.ServiceDiagnostics
 import com.theworld.transition.service.UnlockTransitionService
 import com.theworld.transition.ui.SimulatorPreviewCard
 import kotlinx.coroutines.launch
@@ -125,8 +128,10 @@ private fun TheWorldAppScreen(
     val scope = rememberCoroutineScope()
 
     val settings by preferences.settingsFlow.collectAsState(initial = TransitionSettings())
+    val diagnostics by ServiceDiagnostics.state.collectAsState()
 
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var isBatteryExempt by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
     var hasNotificationPermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -144,6 +149,7 @@ private fun TheWorldAppScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasOverlayPermission = Settings.canDrawOverlays(context)
+                isBatteryExempt = isIgnoringBatteryOptimizations(context)
                 hasNotificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     ContextCompat.checkSelfPermission(
                         context,
@@ -340,6 +346,43 @@ private fun TheWorldAppScreen(
                     granted = hasNotificationPermission,
                     onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            PermissionRow(
+                title = "Pil Optimizasyonu Muafiyeti",
+                subtitle = if (isBatteryExempt) "Kısıtlama yok — arka planda kapatılmaz" else "Xiaomi/Samsung cihazlarda arka plan kesilmesini önlemek için aç",
+                granted = isBatteryExempt,
+                onClick = { openBatteryOptimizationSettings(context) }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0B081B))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = if (diagnostics.serviceRunning) "Arka Plan Servisi: ÇALIŞIYOR" else "Arka Plan Servisi: BEKLEMEDE",
+                    color = if (diagnostics.serviceRunning) Color(0xFF4ADE80) else Color(0xFFFBBF24),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Son olay: ${diagnostics.lastEvent}",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
+                if (diagnostics.lastError != null) {
+                    Text(
+                        text = "Hata: ${diagnostics.lastError}",
+                        color = Color(0xFFF87171),
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
 
@@ -677,10 +720,21 @@ private fun ToggleRow(
     }
 }
 
-private fun openOverlaySettings(context: android.content.Context) {
+private fun openOverlaySettings(context: Context) {
     val intent = Intent(
         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
         Uri.parse("package:${context.packageName}")
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(intent)
 }

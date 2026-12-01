@@ -94,18 +94,27 @@ class UnlockTransitionService : Service() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!currentSettings.serviceEnabled) return
-            when (intent?.action) {
+            val action = intent?.action ?: return
+            if (!currentSettings.serviceEnabled) {
+                ServiceDiagnostics.recordEvent("Servis kapalı olduğu için atlandı ($action)")
+                return
+            }
+            when (action) {
                 Intent.ACTION_SCREEN_ON -> {
-                    if (currentSettings.useSwipeLockScreen) {
-                        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                        if (km?.isKeyguardLocked != true) {
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    val keyguardLocked = km?.isKeyguardLocked == true
+                    ServiceDiagnostics.recordEvent("Ekran açıldı (kilitli=$keyguardLocked)")
+                    if (!keyguardLocked) {
+                        if (currentSettings.useSwipeLockScreen) {
                             showSwipeLockOverlay()
+                        } else {
+                            showUnlockBurstOverlay()
                         }
                     }
                 }
 
                 Intent.ACTION_USER_PRESENT -> {
+                    ServiceDiagnostics.recordEvent("Kilit açıldı (USER_PRESENT)")
                     if (currentSettings.useSwipeLockScreen) {
                         showSwipeLockOverlay()
                     } else {
@@ -114,6 +123,7 @@ class UnlockTransitionService : Service() {
                 }
 
                 Intent.ACTION_SCREEN_OFF -> {
+                    ServiceDiagnostics.recordEvent("Ekran kapandı")
                     removeActiveOverlay()
                 }
             }
@@ -144,11 +154,13 @@ class UnlockTransitionService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(unlockReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             registerReceiver(unlockReceiver, filter)
         }
         receiverRegistered = true
+        ServiceDiagnostics.setRunning(true)
+        ServiceDiagnostics.recordEvent("Arka plan servisi başlatıldı")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -174,6 +186,7 @@ class UnlockTransitionService : Service() {
         removeActiveOverlay()
         audioPlayer.release()
         serviceScope.cancel()
+        ServiceDiagnostics.setRunning(false)
         super.onDestroy()
     }
 
@@ -193,7 +206,10 @@ class UnlockTransitionService : Service() {
     }
 
     private fun showUnlockBurstOverlay() {
-        if (!Settings.canDrawOverlays(this)) return
+        if (!Settings.canDrawOverlays(this)) {
+            ServiceDiagnostics.recordError("Üst katman izni verilmemiş (canDrawOverlays=false)")
+            return
+        }
         removeActiveOverlay()
 
         val overlay = TimeStopOverlayView(
@@ -219,11 +235,14 @@ class UnlockTransitionService : Service() {
             }
         }
 
-        val added = runCatching {
+        val added = try {
             windowManager.addView(overlay, params)
             activeOverlayView = overlay
             true
-        }.getOrDefault(false)
+        } catch (t: Throwable) {
+            ServiceDiagnostics.recordError("Overlay açılamadı: ${t.message ?: t::class.java.simpleName}")
+            false
+        }
 
         if (added) {
             audioPlayer.play(currentSettings)
@@ -232,7 +251,10 @@ class UnlockTransitionService : Service() {
     }
 
     private fun showSwipeLockOverlay() {
-        if (!Settings.canDrawOverlays(this)) return
+        if (!Settings.canDrawOverlays(this)) {
+            ServiceDiagnostics.recordError("Üst katman izni verilmemiş (canDrawOverlays=false)")
+            return
+        }
         removeActiveOverlay()
 
         val swipeView = SwipeLockOverlayView(
@@ -258,9 +280,11 @@ class UnlockTransitionService : Service() {
             }
         }
 
-        runCatching {
+        try {
             windowManager.addView(swipeView, params)
             activeOverlayView = swipeView
+        } catch (t: Throwable) {
+            ServiceDiagnostics.recordError("Kaydırma katmanı açılamadı: ${t.message ?: t::class.java.simpleName}")
         }
     }
 
