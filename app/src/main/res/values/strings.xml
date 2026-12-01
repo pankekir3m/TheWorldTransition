@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">The World Transition</string>
+    <string name="service_channel_name">Kilit Açma Geçiş Servisi</string>
+    <string name="service_notif_title">Zaman Durdurma Geçişi Aktif</string>
+    <string name="service_notif_text">Kilit ekranından ana ekrana geçince animasyon oynatılacak.</string>
+</resources>
