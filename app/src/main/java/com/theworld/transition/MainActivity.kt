@@ -470,7 +470,7 @@ private fun TheWorldAppScreen(
                 onValueChange = { v ->
                     scope.launch { preferences.update { it.copy(durationMs = v.toInt()) } }
                 },
-                valueRange = 650f..2000f,
+                valueRange = 450f..1600f,
                 colors = SliderDefaults.colors(thumbColor = Color(0xFFD946EF), activeTrackColor = Color(0xFFD946EF))
             )
 

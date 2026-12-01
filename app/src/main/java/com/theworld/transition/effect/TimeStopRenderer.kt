@@ -438,30 +438,33 @@ class TimeStopRenderer {
     }
 
     private fun computeWaveEnvelope(p: Float): Float {
+        if (p <= 0.002f) return 0f
         return when {
-            p < 0.22f -> (p / 0.22f).pow(0.6f)
-            p < 0.58f -> 1f
-            else -> (1f - ((p - 0.58f) / 0.42f)).coerceIn(0f, 1f).pow(1.4f)
+            p < 0.08f -> 0.45f + 0.55f * (p / 0.08f).pow(0.5f)
+            p < 0.48f -> 1f
+            else -> (1f - ((p - 0.48f) / 0.52f)).coerceIn(0f, 1f).pow(1.35f)
         }
     }
 
     private fun computeInvertEnvelope(p: Float): Float {
-        // Peaks rapidly right as the swipe/unlock triggers, holds briefly, then snaps back
+        if (p <= 0.002f) return 0f
+        // Instant snap into negative burst, holds briefly, then snaps back
         return when {
-            p < 0.14f -> (p / 0.14f)
-            p < 0.46f -> 1f
-            else -> (1f - ((p - 0.46f) / 0.54f)).coerceIn(0f, 1f).pow(1.5f)
+            p < 0.06f -> 0.55f + 0.45f * (p / 0.06f)
+            p < 0.42f -> 1f
+            else -> (1f - ((p - 0.42f) / 0.58f)).coerceIn(0f, 1f).pow(1.45f)
         }
     }
 
     private fun computeShockRadius(p: Float, maxRadius: Float): Float {
-        // Fast outward burst up to 0.45, lingers slightly, then contracts/fades
-        val expand = if (p <= 0.52f) {
-            val t = (p / 0.52f).coerceIn(0f, 1f)
-            1f - (1f - t).pow(3f)
+        if (p <= 0.002f) return 0f
+        // Explosive initial shockwave radius that expands fast
+        val expand = if (p <= 0.45f) {
+            val t = (p / 0.45f).coerceIn(0f, 1f)
+            0.22f + 0.78f * (1f - (1f - t).pow(3.2f))
         } else {
-            val t = ((p - 0.52f) / 0.48f).coerceIn(0f, 1f)
-            1f + 0.12f * t
+            val t = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            1f + 0.14f * t
         }
         return maxRadius * expand
     }

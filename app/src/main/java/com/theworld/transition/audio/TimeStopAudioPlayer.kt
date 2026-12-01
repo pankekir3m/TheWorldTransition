@@ -4,55 +4,71 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.net.Uri
 import com.theworld.transition.R
 import com.theworld.transition.data.TransitionSettings
 
 /**
- * Plays the built-in Time-Stop shockwave WAV or a user-selected audio file.
+ * Plays the Time-Stop sound effect with minimal latency using a preloaded SoundPool
+ * for the bundled WAV and async MediaPlayer fallback for custom user-picked files.
  */
 class TimeStopAudioPlayer(private val context: Context) {
 
-    private var activePlayer: MediaPlayer? = null
+    private val audioAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(2)
+        .setAudioAttributes(audioAttrs)
+        .build()
+
+    @Volatile
+    private var bundledLoaded = false
+    private var bundledSoundId: Int = 0
+    private var activeMediaPlayer: MediaPlayer? = null
+
+    init {
+        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0 && sampleId == bundledSoundId) {
+                bundledLoaded = true
+            }
+        }
+        bundledSoundId = runCatching {
+            soundPool.load(context, R.raw.time_stop_sfx, 1)
+        }.getOrDefault(0)
+    }
 
     fun play(settings: TransitionSettings) {
         if (!settings.soundEnabled) return
         if (settings.respectSilentMode && isPhoneSilent()) return
 
-        release()
-
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-
         val vol = settings.soundVolume.coerceIn(0f, 1f)
-
-        val player = tryCreateCustomPlayer(settings.customSoundUri, attrs)
-            ?: createBundledPlayer(attrs)
-            ?: return
-
-        activePlayer = player
-        player.setVolume(vol, vol)
-        player.setOnCompletionListener { mp ->
-            if (activePlayer === mp) {
-                activePlayer = null
+        if (settings.customSoundUri.isNullOrBlank()) {
+            if (bundledLoaded && bundledSoundId != 0) {
+                soundPool.play(bundledSoundId, vol, vol, 1, 0, 1f)
+                return
             }
-            runCatching { mp.release() }
-        }
-        player.setOnErrorListener { mp, _, _ ->
-            if (activePlayer === mp) {
-                activePlayer = null
+        } else {
+            if (playCustomAsync(settings.customSoundUri, vol)) {
+                return
             }
-            runCatching { mp.release() }
-            true
         }
-        runCatching { player.start() }
+
+        // Fallback if SoundPool hasn't finished initial load yet
+        playBundledFallback(vol)
     }
 
     fun release() {
-        val current = activePlayer
-        activePlayer = null
+        releaseMediaPlayer()
+        runCatching { soundPool.release() }
+    }
+
+    private fun releaseMediaPlayer() {
+        val current = activeMediaPlayer
+        activeMediaPlayer = null
         if (current != null) {
             runCatching {
                 if (current.isPlaying) current.stop()
@@ -66,27 +82,47 @@ class TimeStopAudioPlayer(private val context: Context) {
         return am.ringerMode != AudioManager.RINGER_MODE_NORMAL
     }
 
-    private fun tryCreateCustomPlayer(uriString: String?, attrs: AudioAttributes): MediaPlayer? {
-        if (uriString.isNullOrBlank()) return null
+    private fun playCustomAsync(uriString: String, vol: Float): Boolean {
+        releaseMediaPlayer()
         return runCatching {
-            val uri = Uri.parse(uriString)
-            MediaPlayer().apply {
-                setAudioAttributes(attrs)
-                setDataSource(context, uri)
-                prepare()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(audioAttrs)
+                setDataSource(context, Uri.parse(uriString))
+                setVolume(vol, vol)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { player ->
+                    if (activeMediaPlayer === player) activeMediaPlayer = null
+                    runCatching { player.release() }
+                }
+                setOnErrorListener { player, _, _ ->
+                    if (activeMediaPlayer === player) activeMediaPlayer = null
+                    runCatching { player.release() }
+                    true
+                }
+                prepareAsync()
             }
-        }.getOrNull()
+            activeMediaPlayer = mp
+            true
+        }.getOrDefault(false)
     }
 
-    private fun createBundledPlayer(attrs: AudioAttributes): MediaPlayer? {
-        return runCatching {
+    private fun playBundledFallback(vol: Float) {
+        releaseMediaPlayer()
+        runCatching {
             val afd = context.resources.openRawResourceFd(R.raw.time_stop_sfx)
-            MediaPlayer().apply {
-                setAudioAttributes(attrs)
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(audioAttrs)
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
-                prepare()
+                setVolume(vol, vol)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { player ->
+                    if (activeMediaPlayer === player) activeMediaPlayer = null
+                    runCatching { player.release() }
+                }
+                prepareAsync()
             }
-        }.getOrNull()
+            activeMediaPlayer = mp
+        }
     }
 }

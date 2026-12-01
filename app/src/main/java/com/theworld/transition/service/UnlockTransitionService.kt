@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -24,11 +25,14 @@ import com.theworld.transition.R
 import com.theworld.transition.audio.TimeStopAudioPlayer
 import com.theworld.transition.data.TransitionPreferences
 import com.theworld.transition.data.TransitionSettings
+import com.theworld.transition.effect.DefaultArtwork
+import com.theworld.transition.effect.TimeStopRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Foreground service that listens for screen unlock (ACTION_USER_PRESENT) and screen wake
@@ -89,6 +93,9 @@ class UnlockTransitionService : Service() {
     private lateinit var windowManager: WindowManager
     private var currentSettings = TransitionSettings()
 
+    private val sharedRenderer = TimeStopRenderer()
+    private var preloadedBackdrop: Bitmap? = null
+    private var lastBackdropUri: String? = "__unset__"
     private var activeOverlayView: View? = null
     private var receiverRegistered = false
 
@@ -145,6 +152,22 @@ class UnlockTransitionService : Service() {
                 if (!latest.serviceEnabled) {
                     removeActiveOverlay()
                 }
+                if (latest.customWallpaperUri != lastBackdropUri) {
+                    lastBackdropUri = latest.customWallpaperUri
+                    val loaded = withContext(Dispatchers.IO) {
+                        DefaultArtwork.loadOrGenerateBackdrop(
+                            context = applicationContext,
+                            customUri = latest.customWallpaperUri,
+                            width = 720,
+                            height = 1600
+                        )
+                    }
+                    val old = preloadedBackdrop
+                    preloadedBackdrop = loaded
+                    if (old != null && old !== loaded && activeOverlayView == null) {
+                        old.recycle()
+                    }
+                }
             }
         }
 
@@ -184,6 +207,8 @@ class UnlockTransitionService : Service() {
             receiverRegistered = false
         }
         removeActiveOverlay()
+        preloadedBackdrop?.recycle()
+        preloadedBackdrop = null
         audioPlayer.release()
         serviceScope.cancel()
         ServiceDiagnostics.setRunning(false)
@@ -214,6 +239,7 @@ class UnlockTransitionService : Service() {
 
         val overlay = TimeStopOverlayView(
             context = this,
+            renderer = sharedRenderer,
             settings = currentSettings,
             onFinished = { removeActiveOverlay() }
         )
@@ -259,6 +285,8 @@ class UnlockTransitionService : Service() {
 
         val swipeView = SwipeLockOverlayView(
             context = this,
+            renderer = sharedRenderer,
+            preloadedBackdrop = preloadedBackdrop,
             settings = currentSettings,
             onUnlockBurst = { audioPlayer.play(currentSettings) },
             onFinished = { removeActiveOverlay() }

@@ -30,13 +30,16 @@ import java.util.Locale
 @SuppressLint("ViewConstructor")
 class SwipeLockOverlayView(
     context: Context,
+    private val renderer: TimeStopRenderer,
+    private val preloadedBackdrop: Bitmap?,
     private val settings: TransitionSettings,
     private val onUnlockBurst: () -> Unit,
     private val onFinished: () -> Unit
 ) : View(context) {
 
-    private val renderer = TimeStopRenderer()
-    private var backdrop: Bitmap? = null
+    private var ownBackdrop: Bitmap? = null
+    private val activeBackdrop: Bitmap?
+        get() = preloadedBackdrop ?: ownBackdrop
 
     private var dragStartY = 0f
     private var dragProgress = 0f // 0..1 while swiping
@@ -77,13 +80,13 @@ class SwipeLockOverlayView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
-            backdrop?.recycle()
-            backdrop = DefaultArtwork.loadOrGenerateBackdrop(
+        if (preloadedBackdrop == null && w > 0 && h > 0) {
+            ownBackdrop?.recycle()
+            ownBackdrop = DefaultArtwork.loadOrGenerateBackdrop(
                 context = context,
                 customUri = settings.customWallpaperUri,
-                width = w.coerceAtMost(1080),
-                height = h.coerceAtMost(2400)
+                width = w.coerceAtMost(720),
+                height = h.coerceAtMost(1600)
             )
         }
     }
@@ -186,8 +189,8 @@ class SwipeLockOverlayView(
         activeAnimator = null
         velocityTracker?.recycle()
         velocityTracker = null
-        backdrop?.recycle()
-        backdrop = null
+        ownBackdrop?.recycle()
+        ownBackdrop = null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -196,7 +199,7 @@ class SwipeLockOverlayView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val bmp = backdrop ?: return
+        val bmp = activeBackdrop ?: return
         renderer.drawBackdropTransition(
             canvas = canvas,
             width = w,

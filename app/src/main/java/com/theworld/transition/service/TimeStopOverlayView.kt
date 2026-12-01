@@ -18,12 +18,12 @@ import com.theworld.transition.effect.TimeStopRenderer
 @SuppressLint("ViewConstructor")
 class TimeStopOverlayView(
     context: Context,
+    private val renderer: TimeStopRenderer,
     private val settings: TransitionSettings,
     private val onFinished: () -> Unit
 ) : View(context) {
 
-    private val renderer = TimeStopRenderer()
-    private var progress: Float = 0f
+    private var progress: Float = 0.06f
     private var animator: ValueAnimator? = null
 
     init {
@@ -32,8 +32,8 @@ class TimeStopOverlayView(
 
     fun startAnimation() {
         animator?.cancel()
-        val duration = settings.durationMs.coerceIn(600, 2400).toLong()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        val duration = settings.durationMs.coerceIn(450, 2000).toLong()
+        animator = ValueAnimator.ofFloat(0.06f, 1f).apply {
             this.duration = duration
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->

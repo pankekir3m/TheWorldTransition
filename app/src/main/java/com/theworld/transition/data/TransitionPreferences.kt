@@ -23,7 +23,7 @@ enum class PaletteStyle(val label: String, val accentHex: Long, val secondaryHex
 data class TransitionSettings(
     val serviceEnabled: Boolean = true,
     val useSwipeLockScreen: Boolean = false,
-    val durationMs: Int = 1250,
+    val durationMs: Int = 820,
     val intensity: Float = 0.92f,
     val soundEnabled: Boolean = true,
     val soundVolume: Float = 0.90f,
@@ -59,7 +59,7 @@ class TransitionPreferences(private val context: Context) {
         TransitionSettings(
             serviceEnabled = prefs[Keys.SERVICE_ENABLED] ?: true,
             useSwipeLockScreen = prefs[Keys.USE_SWIPE_LOCK_SCREEN] ?: false,
-            durationMs = prefs[Keys.DURATION_MS] ?: 1250,
+            durationMs = prefs[Keys.DURATION_MS] ?: 820,
             intensity = prefs[Keys.INTENSITY] ?: 0.92f,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             soundVolume = prefs[Keys.SOUND_VOLUME] ?: 0.90f,
@@ -77,7 +77,7 @@ class TransitionPreferences(private val context: Context) {
             val current = TransitionSettings(
                 serviceEnabled = prefs[Keys.SERVICE_ENABLED] ?: true,
                 useSwipeLockScreen = prefs[Keys.USE_SWIPE_LOCK_SCREEN] ?: false,
-                durationMs = prefs[Keys.DURATION_MS] ?: 1250,
+                durationMs = prefs[Keys.DURATION_MS] ?: 820,
                 intensity = prefs[Keys.INTENSITY] ?: 0.92f,
                 soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
                 soundVolume = prefs[Keys.SOUND_VOLUME] ?: 0.90f,
